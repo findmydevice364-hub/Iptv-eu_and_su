@@ -1,70 +1,52 @@
-
-name: M3U8 Node Master Discovery
+name: Merlive Node Audit
 
 on:
   workflow_dispatch:
-
-  push:
-    branches:
-      - main
-    paths:
-      - 'Master.py'
-      - '.github/workflows/node-discovery.yml'
-
   schedule:
-    - cron: '0 3 * * *'
+    - cron: "23 3 * * *"
+  push:
+    branches: [main]
+    paths:
+      - "Master.py"
+      - ".github/workflows/merlive-audit.yml"
 
 permissions:
   contents: write
 
-concurrency:
-  group: node-master-discovery
-  cancel-in-progress: false
-
 jobs:
-  discovery:
-    name: Scan IPTV Node
+  audit:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
-
+    timeout-minutes: 30
     steps:
-      - name: Checkout repository
+      - name: Checkout
         uses: actions/checkout@v4
-        with:
-          ref: main
-
-      - name: Setup Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-
-      - name: Run Master Discovery
-        id: discovery
+      - name: Install ffprobe
         run: |
-          python -u Master.py
-
-      - name: Upload Discovery Artifacts
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+      - name: Run audit
+        run: python3 Master.py
+      - name: Upload reports
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: M3U8-Node-Discovery-Results
+          name: merlive-node-audit
           path: |
-            node_discovery.json
-            node_discovery.txt
+            audit_report.json
+            stream_checks.csv
+            discovered_streams.m3u
+            master_playlist*.m3u
           if-no-files-found: warn
           retention-days: 30
-
-      - name: Publish Results to Repository
+      - name: Publish reports
         if: success()
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-
-          git add node_discovery.json node_discovery.txt
-
-          if git diff --cached --quiet; then
-            echo "No changes in discovery results."
+          git add audit_report.json stream_checks.csv discovered_streams.m3u master_playlist*.m3u 2>/dev/null || true
+          if ! git diff --cached --quiet; then
+            git commit -m "Update Merlive node audit"
+            git push
           else
-            git commit -m "Update M3U8 Node Discovery Results"
-            git push origin HEAD:main
+            echo "No report changes to publish."
           fi
