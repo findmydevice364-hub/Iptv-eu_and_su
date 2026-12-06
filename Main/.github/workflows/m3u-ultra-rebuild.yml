@@ -1,0 +1,85 @@
+name: M3U Ultra Repair & Rebuilder
+
+on:
+  workflow_dispatch:
+
+  push:
+    branches:
+      - main
+    paths:
+      - 'Main/Rebuild.py'
+      - '.github/workflows/m3u-ultra-rebuild.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  rebuild:
+    name: Rebuild IPTV Playlist
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
+
+      - name: Create working directories
+        run: |
+          mkdir -p Main/Work/Input
+          mkdir -p Main/Work/Output
+          mkdir -p Main/Work/Logs
+
+      - name: Download source playlist
+        env:
+          SOURCE_URL: https://raw.githubusercontent.com/findmydevice364-hub/zala/refs/heads/main/repus.m3u
+          INPUT_FILE: Main/Work/Input/repus.m3u
+        run: |
+          curl --fail --location \
+            --retry 3 \
+            --retry-delay 3 \
+            --connect-timeout 20 \
+            --max-time 180 \
+            "$SOURCE_URL" \
+            --output "$INPUT_FILE"
+
+          python -c "from pathlib import Path; p=Path('$INPUT_FILE'); d=p.read_bytes(); assert d and b'<html' not in d[:2048].lower(), 'Invalid playlist download'; print('Downloaded:', len(d), 'bytes')"
+
+      - name: Run Main/Rebuild.py
+        run: |
+          set -o pipefail
+
+          python Main/Rebuild.py \
+            Main/Work/Input/repus.m3u \
+            Main/Work/Output/repus_FIXED.m3u \
+            2>&1 | tee Main/Work/Logs/rebuild.log
+
+      - name: Upload rebuild artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: M3U-Ultra-Rebuild-Results
+          path: |
+            Main/Work/Output/
+            Main/Work/Logs/
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Commit rebuilt files
+        if: success()
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+users.noreply.github.com"
+
+          git add Main/Work/Output/
+
+          if git diff --cached --quiet; then
+            echo "No changes in rebuilt files."
+          else
+            git commit -m "Update rebuilt IPTV playlist"
+            git push
+          fi
