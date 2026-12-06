@@ -1,0 +1,70 @@
+
+name: M3U8 Node Master Discovery
+
+on:
+  workflow_dispatch:
+
+  push:
+    branches:
+      - main
+    paths:
+      - 'Master.py'
+      - '.github/workflows/node-discovery.yml'
+
+  schedule:
+    - cron: '0 3 * * *'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: node-master-discovery
+  cancel-in-progress: false
+
+jobs:
+  discovery:
+    name: Scan IPTV Node
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Run Master Discovery
+        id: discovery
+        run: |
+          python -u Master.py
+
+      - name: Upload Discovery Artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: M3U8-Node-Discovery-Results
+          path: |
+            node_discovery.json
+            node_discovery.txt
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Publish Results to Repository
+        if: success()
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git add node_discovery.json node_discovery.txt
+
+          if git diff --cached --quiet; then
+            echo "No changes in discovery results."
+          else
+            git commit -m "Update M3U8 Node Discovery Results"
+            git push origin HEAD:main
+          fi
